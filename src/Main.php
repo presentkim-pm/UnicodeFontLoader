@@ -46,9 +46,6 @@ final class Main extends PluginBase{
 
     private string $cacheDir;
 
-    /** UUID of the registered font pack, null while it is not registered */
-    private ?string $packId = null;
-
     protected function onEnable() : void{
         $fontsDir = Path::join($this->getServer()->getDataPath(), "resource_packs/fonts");
         $this->cacheDir = Path::join($this->getDataFolder(), ".cache");
@@ -112,18 +109,8 @@ final class Main extends PluginBase{
         $addonPath = FontPackBuilder::buildAddon($glyphPaths, $this->cacheDir);
         $this->getLogger()->info("Load unicode font glyphs from : $fontsDir");
 
-        // Register the addon
-        $pack = new ZippedResourcePack($addonPath);
-        ResourcePackRegister::registerPack($pack);
-        $this->packId = $pack->getPackId();
+        // Register the addon until the plugin is disabled, so enabling it again does not register the same pack twice
+        ResourcePackRegister::bind($this, new ZippedResourcePack($addonPath));
         $this->getLogger()->info("Registered unicode font addon : $addonPath");
-    }
-
-    protected function onDisable() : void{
-        // Unregister it so that enabling the plugin again does not register the same pack twice
-        if($this->packId !== null){
-            ResourcePackRegister::unregisterPack($this->packId);
-            $this->packId = null;
-        }
     }
 }

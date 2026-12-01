@@ -7,7 +7,7 @@
     "php": "^8.4",
     "ext-gd": "*",
     "ext-zip": "*",
-    "presentkim/resourcepack-register": "^2.0"
+    "presentkim/resourcepack-register": "^2.2"
   },
   "require-dev": {
     "axolotl-pm/pocketmine-mp": "^5.51",
