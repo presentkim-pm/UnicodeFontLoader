@@ -40,6 +40,8 @@ use function imagecopy;
 use function imagecreatefrompng;
 use function imagecreatetruecolor;
 use function imagefill;
+use function imageistruecolor;
+use function imagepalettetotruecolor;
 use function imagepng;
 use function imagesavealpha;
 use function imagesx;
@@ -102,10 +104,7 @@ final class FontPackBuilder{
      * @throws \RuntimeException When reading the image or writing a cell PNG fails.
      */
     public static function separateGlyph(string $glyphPath, string $glyphDir) : void{
-        $image = @imagecreatefrompng($glyphPath);
-        if($image === false){
-            throw new \RuntimeException("Failed to read glyph image : $glyphPath");
-        }
+        $image = self::readPng($glyphPath, "glyph image");
 
         $width = imagesx($image);
         $height = imagesy($image);
@@ -197,10 +196,7 @@ final class FontPackBuilder{
         $maxLength = 2;
         foreach($piecesFiles as $hexKey => $piecePath){
             $hex = (string) $hexKey; // PHP turns a numeric string key such as "21" into an int
-            $pieceImg = @imagecreatefrompng($piecePath);
-            if($pieceImg === false){
-                throw new \RuntimeException("Failed to read glyph piece : $piecePath");
-            }
+            $pieceImg = self::readPng($piecePath, "glyph piece");
             $width = imagesx($pieceImg);
             $height = imagesy($pieceImg);
 
@@ -301,6 +297,23 @@ final class FontPackBuilder{
         }
 
         return $cachePath;
+    }
+
+    /**
+     * Reads a PNG as a truecolor image. A palette (8-bit) PNG is converted, otherwise imagecolorat() returns
+     * palette indexes instead of ARGB colors and every cell would look opaque.
+     *
+     * @throws \RuntimeException When the file is not a readable PNG.
+     */
+    private static function readPng(string $path, string $what) : \GdImage{
+        $image = @imagecreatefrompng($path);
+        if($image === false){
+            throw new \RuntimeException("Failed to read $what : $path");
+        }
+        if(!imageistruecolor($image) && !imagepalettetotruecolor($image)){
+            throw new \RuntimeException("Failed to convert $what to truecolor : $path");
+        }
+        return $image;
     }
 
     /**

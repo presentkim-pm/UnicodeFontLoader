@@ -88,6 +88,19 @@ final class FontPackBuilderTest extends TestCase{
         self::assertSame(127, (imagecolorat($cell, 0, 0) >> 24) & 0x7f, 'the others stay transparent');
     }
 
+    public function testSeparateGlyphSkipsEmptyCellsOfPalettePng() : void{
+        // palette PNG with a transparent background, as written by pngquant or "save for web"
+        $image = imagecreate(32, 32);
+        $transparent = imagecolorallocatealpha($image, 0, 0, 0, 127);
+        imagecolortransparent($image, $transparent);
+        imagefill($image, 0, 0, $transparent);
+        imagesetpixel($image, 3, 1, imagecolorallocate($image, 255, 0, 0));
+        self::assertTrue(imagepng($image, $this->dir . '/glyph_E0.png'));
+
+        FontPackBuilder::separateGlyph($this->dir . '/glyph_E0.png', $this->dir . '/glyph_E0');
+        self::assertSame(['01.png'], FontPackBuilder::listDirectory($this->dir . '/glyph_E0'));
+    }
+
     public function testSeparateGlyphRejectsNonSquareImage() : void{
         $image = imagecreatetruecolor(32, 16);
         imagepng($image, $this->dir . '/glyph_E0.png');
