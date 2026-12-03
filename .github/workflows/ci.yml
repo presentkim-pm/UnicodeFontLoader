@@ -18,13 +18,16 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: "8.4"
-          extensions: phar, tokenizer, zlib
+          extensions: phar, tokenizer, zlib, gd, zip
           ini-values: phar.readonly=0
           coverage: none
           tools: composer:v2
 
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --ignore-platform-req='ext-*'
+
+      - name: Static analysis
+        run: composer analyse
 
       - name: Run tests
         run: |
