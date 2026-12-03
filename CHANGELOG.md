@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.1.0 (2026-12-03)
+
+### ⚠️ Behaviour changes
+- A split `glyph_XX.png` page image is moved to `plugin_data/UnicodeFontLoader/backup/<date>/` instead of being deleted,
+  and a cell it replaces with other content is moved there too.
+- The first start no longer puts the game's icon pages `E0` and `E1` into the loaded fonts. They are copied to
+  `resource_packs/fonts/vanilla/`, outside of the loaded files, because a font pack replaces whole pages and old copies
+  hide the game's newer icons. Existing `glyph_E0/` and `glyph_E1/` directories are still loaded, with a notice.
+- No pack is registered when the fonts directory has no glyph.
+- The pack UUIDs are UUID v5 now, so the pack of the same glyphs gets a new UUID once.
+
+### ✨ Features
+- `config.yml` with `required` (default `false`): whether players must accept the font pack to join.
+- The pack has a `pack_icon.png` and its description lists its glyph pages.
+- Logs say what was loaded: cells per split image, pages in the pack and the time it took. Warnings for duplicate cells
+  (`0A.png` and `A.png`), duplicate pages (`glyph_e2` and `glyph_E2`), pages with different cell sizes and surrogate
+  pages (`glyph_D8` to `glyph_DF`, skipped).
+- Outdated merged pages and packs are removed from the cache.
+
+### 🐛 Fixes
+- Empty cells of a palette (8-bit) PNG were saved too, all 256 of them : palette PNGs are converted to truecolor.
+- A broken or unreadable cell stopped the whole plugin from enabling. It now only skips its own page, and a failure to
+  build or register the pack is logged.
+- A cell or page image larger than 256 pixels per cell could allocate a huge image and crash the server on memory. It is
+  rejected with an error now.
+- Results of `mkdir`, `copy`, `rename` and `unlink` are checked. Directories are created with `0755` instead of `0777`.
+
+### 🔄 Changes
+- The loading steps moved from `Main` to the new `FontLoader` class, with tests.
+- Merging a page reads one cell image at a time, PNGs are stored in the pack zip without deflating them again.
+- PHPStan level 9 with strict rules runs in CI, which now installs the `gd` and `zip` extensions.
+
 ## 2.0.0 (2026-11-27)
 
 The Poggit plugin version for the original [pmmp/PocketMine-MP](https://github.com/pmmp/PocketMine-MP) 5.x is kept on the

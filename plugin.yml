@@ -2,9 +2,9 @@
 name: UnicodeFontLoader
 main: kim\present\unicodefontloader\Main
 src-namespace-prefix: kim\present\unicodefontloader
-version: 2.0.0
+version: 2.1.0
 api: [ 5.51.0 ]
 author: PresentKim
-description: Automatically load unicode font images and pack them into resourcepack!
+description: Automatically loads Unicode font images and packs them into a resource pack
 extensions: [ gd, zip ]
 ...
