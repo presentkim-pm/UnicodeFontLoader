@@ -1,0 +1,6 @@
+# Main configuration file for UnicodeFontLoader
+# New settings/defaults won't appear automatically in this file when upgrading.
+
+# Whether players must accept the font pack to join [bool] (default: false)
+# When false, players who decline the resource packs see their own default font instead of the glyphs.
+required: false

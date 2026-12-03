@@ -27,6 +27,7 @@ declare(strict_types=1);
 
 namespace kim\present\unicodefontloader;
 
+use kim\present\configreader\ConfigReader;
 use kim\present\register\resourcepack\ResourcePackRegister;
 use pocketmine\plugin\PluginBase;
 use pocketmine\resourcepacks\ZippedResourcePack;
@@ -34,83 +35,62 @@ use Symfony\Component\Filesystem\Path;
 
 use function copy;
 use function is_dir;
-use function is_file;
-use function mkdir;
-use function preg_match;
-use function scandir;
-use function strtoupper;
-use function substr;
-use function unlink;
 
 final class Main extends PluginBase{
 
-    private string $cacheDir;
+    /** Game icon pages copied into the fonts directory on the first start, to start from when adding icons to them */
+    private const array VANILLA_PAGE_FILES = ["glyph_E0.png", "glyph_E1.png"];
 
     protected function onEnable() : void{
-        $fontsDir = Path::join($this->getServer()->getDataPath(), "resource_packs/fonts");
-        $this->cacheDir = Path::join($this->getDataFolder(), ".cache");
+        $this->saveDefaultConfig();
+        $reader = ConfigReader::fromConfig($this->getConfig());
+        $required = $reader->bool("required", false);
+        $reader->logWarnings($this->getLogger());
 
-        // Create cache directory
-        if(!is_dir($this->cacheDir)){
-            mkdir($this->cacheDir, 0777, true);
-        }
-
-        // Save default font glyphs
+        $fontsDir = Path::join($this->getServer()->getDataPath(), "resource_packs", "fonts");
         if(!is_dir($fontsDir)){
-            mkdir($fontsDir, 0777, true);
-
-            foreach(["glyph_E0.png", "glyph_E1.png"] as $resourcePath){
-                copy($this->getResourcePath($resourcePath), Path::join($fontsDir, $resourcePath));
-            }
+            $this->createFontsDirectory($fontsDir);
         }
 
-        // separate the all glyph group images into 256 pieces (16x16)
-        foreach(FontPackBuilder::listDirectory($fontsDir) as $file){
-            if(preg_match("/^glyph_[0-9A-F]{2}\.png$/i", $file) === 0){
-                continue;
-            }
-
-            $glyphPath = Path::join($fontsDir, $file);
-            if(!is_file($glyphPath)){
-                continue;
-            }
-
-            $prefixHex = strtoupper(substr($file, 6, 2));
-            try{
-                FontPackBuilder::separateGlyph(
-                    $glyphPath,
-                    Path::join($fontsDir, "glyph_$prefixHex")
-                );
-            }catch(\Exception $e){
-                $this->getLogger()->error("Failed to separate glyph group image : $glyphPath, " . $e->getMessage());
-                continue;
-            }
-            unlink($glyphPath);
-            $this->getLogger()->info("separate glyph group image : $glyphPath");
+        $loader = new FontLoader(
+            $fontsDir,
+            Path::join($this->getDataFolder(), ".cache"),
+            Path::join($this->getDataFolder(), "backup"),
+            $this->getLogger(),
+            $this->getResourcePath("pack_icon.png")
+        );
+        $addonPath = $loader->load();
+        if($addonPath === null){
+            return;
         }
 
-        // Merge the all glyph pieces into a glyph group image
-        $glyphPaths = [];
-        foreach(FontPackBuilder::listDirectory($fontsDir) as $file){
-            if(preg_match("/^glyph_[0-9A-F]{2}$/i", $file) === 0){
-                continue;
-            }
-
-            $glyphDir = Path::join($fontsDir, $file);
-            if(!is_dir($glyphDir)){
-                continue;
-            }
-
-            $prefixHex = strtoupper(substr($file, 6, 2));
-            $glyphPaths[$prefixHex] = FontPackBuilder::mergeGlyph($glyphDir, $this->cacheDir);
+        try{
+            // Register the addon until the plugin is disabled, so enabling it again does not register the same pack twice
+            ResourcePackRegister::bind($this, new ZippedResourcePack($addonPath), $required);
+        }catch(\Throwable $e){
+            $this->getLogger()->error("Failed to register the font pack $addonPath : " . $e->getMessage());
+            return;
         }
+        $this->getLogger()->info("Registered the font pack" . ($required ? " (required)" : "") . " : $addonPath");
+    }
 
-        // Build the addon with the glyph images
-        $addonPath = FontPackBuilder::buildAddon($glyphPaths, $this->cacheDir);
-        $this->getLogger()->info("Load unicode font glyphs from : $fontsDir");
-
-        // Register the addon until the plugin is disabled, so enabling it again does not register the same pack twice
-        ResourcePackRegister::bind($this, new ZippedResourcePack($addonPath));
-        $this->getLogger()->info("Registered unicode font addon : $addonPath");
+    /**
+     * Creates the fonts directory with the game's own icon pages in "vanilla/", outside of the loaded files :
+     * a font pack replaces whole pages, so these are only a base to start from when adding icons to them.
+     */
+    private function createFontsDirectory(string $fontsDir) : void{
+        $vanillaDir = Path::join($fontsDir, "vanilla");
+        try{
+            FontPackBuilder::ensureDirectory($vanillaDir);
+        }catch(\RuntimeException $e){
+            $this->getLogger()->error($e->getMessage());
+            return;
+        }
+        foreach(self::VANILLA_PAGE_FILES as $file){
+            if(!@copy($this->getResourcePath($file), Path::join($vanillaDir, $file))){
+                $this->getLogger()->warning("Failed to copy the example $file into $vanillaDir");
+            }
+        }
+        $this->getLogger()->info("Created $fontsDir, put glyph_XX/YY.png cells or glyph_XX.png images in it");
     }
 }
