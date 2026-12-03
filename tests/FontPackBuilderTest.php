@@ -125,7 +125,7 @@ final class FontPackBuilderTest extends TestCase{
         // 0x21 = row 2, column 1
         $this->writePng($this->dir . '/glyph_E0/21.png', 4, [[0, 0]]);
 
-        $path = FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache');
+        $path = FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache')->path;
         self::assertFileExists($path);
         $merged = imagecreatefrompng($path);
         self::assertSame(64, imagesx($merged));
@@ -139,9 +139,9 @@ final class FontPackBuilderTest extends TestCase{
         $this->writePng($this->dir . '/glyph_E0/00.png', 8, []);
         $this->writePng($this->dir . '/glyph_E0/01.png', 4, [[0, 0]]);
 
-        $merged = imagecreatefrompng(FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache'));
+        $merged = imagecreatefrompng(FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache')->path);
         self::assertSame(128, imagesx($merged));
-        // 4x4 piece in the 8x8 cell of column 1 : x offset (8 - 4) / 2 = 2, y offset (8 - 4 + 0.5) / 2 = 2
+        // 4x4 piece in the 8x8 cell of column 1 : x offset (8 - 4) / 2 = 2, y offset (8 - 4) / 2 = 2
         self::assertSame(0, (imagecolorat($merged, 8 + 2, 2) >> 24) & 0x7f);
     }
 
@@ -149,16 +149,19 @@ final class FontPackBuilderTest extends TestCase{
         mkdir($this->dir . '/glyph_E0');
         $this->writePng($this->dir . '/glyph_E0/00.png', 4, [[0, 0]]);
         $first = FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache');
-        self::assertSame($first, FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache'));
+        self::assertFalse($first->cached);
+        $second = FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache');
+        self::assertTrue($second->cached);
+        self::assertSame($first->path, $second->path);
 
         // the same image at another position is another result
         rename($this->dir . '/glyph_E0/00.png', $this->dir . '/glyph_E0/01.png');
-        self::assertNotSame($first, FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache'));
+        self::assertNotSame($first->path, FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache')->path);
     }
 
     public function testMergeGlyphWithoutPiecesCreatesAnEmptyImage() : void{
         mkdir($this->dir . '/glyph_E0');
-        $merged = imagecreatefrompng(FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache'));
+        $merged = imagecreatefrompng(FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache')->path);
         self::assertSame(32, imagesx($merged));
     }
 
@@ -209,12 +212,97 @@ final class FontPackBuilderTest extends TestCase{
     public function testSeparateThenMergeRoundTrip() : void{
         $this->writePng($this->dir . '/glyph_E0.png', 32, [[2, 3], [17, 20]]);
         FontPackBuilder::separateGlyph($this->dir . '/glyph_E0.png', $this->dir . '/glyph_E0');
-        $merged = imagecreatefrompng(FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache'));
+        $merged = imagecreatefrompng(FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache')->path);
 
         // Pieces are 2x2, so the merged image is 32x32 again and the painted pixels are where they were
         self::assertSame(32, imagesx($merged));
         self::assertSame(0, (imagecolorat($merged, 2, 3) >> 24) & 0x7f);
         self::assertSame(0, (imagecolorat($merged, 17, 20) >> 24) & 0x7f);
         self::assertSame(127, (imagecolorat($merged, 0, 0) >> 24) & 0x7f);
+    }
+
+    public function testSeparateGlyphRejectsTooLargeCells() : void{
+        $size = (FontPackBuilder::MAX_CELL_SIZE + 16) * 16;
+        $image = imagecreatetruecolor($size, $size);
+        self::assertTrue(imagepng($image, $this->dir . '/glyph_E0.png'));
+        $this->expectException(\InvalidArgumentException::class);
+        FontPackBuilder::separateGlyph($this->dir . '/glyph_E0.png', $this->dir . '/glyph_E0');
+    }
+
+    public function testMergeGlyphRejectsTooLargeCells() : void{
+        mkdir($this->dir . '/glyph_E0');
+        $image = imagecreatetruecolor(FontPackBuilder::MAX_CELL_SIZE + 1, 4);
+        self::assertTrue(imagepng($image, $this->dir . '/glyph_E0/00.png'));
+        $this->expectException(\InvalidArgumentException::class);
+        FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache');
+    }
+
+    public function testMergeGlyphRejectsBrokenCell() : void{
+        mkdir($this->dir . '/glyph_E0');
+        file_put_contents($this->dir . '/glyph_E0/00.png', 'not a png');
+        $this->expectException(\RuntimeException::class);
+        FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache');
+    }
+
+    public function testMergeGlyphReportsDifferentCellSizes() : void{
+        mkdir($this->dir . '/glyph_E0');
+        $this->writePng($this->dir . '/glyph_E0/00.png', 8, [[0, 0]]);
+        $this->writePng($this->dir . '/glyph_E0/01.png', 4, [[0, 0]]);
+        self::assertSame(['4x4', '8x8'], FontPackBuilder::mergeGlyph($this->dir . '/glyph_E0', $this->dir . '/cache')->sizes);
+    }
+
+    public function testSeparateGlyphBacksUpReplacedCells() : void{
+        mkdir($this->dir . '/glyph_E0');
+        $this->writePng($this->dir . '/glyph_E0/00.png', 2, [[0, 0], [1, 1]]); // replaced by the image
+        $this->writePng($this->dir . '/glyph_E0/01.png', 2, [[1, 1]]); // the same as the image
+        $this->writePng($this->dir . '/glyph_E0/02.png', 2, [[0, 1]]); // not in the image
+        $this->writePng($this->dir . '/glyph_E0.png', 32, [[0, 0], [3, 1]]);
+        $expected01 = file_get_contents($this->dir . '/glyph_E0/01.png');
+
+        $count = FontPackBuilder::separateGlyph($this->dir . '/glyph_E0.png', $this->dir . '/glyph_E0', $this->dir . '/backup');
+        self::assertSame(2, $count);
+        self::assertSame(['00.png', '01.png', '02.png'], FontPackBuilder::listDirectory($this->dir . '/glyph_E0'));
+        self::assertSame(['00.png'], FontPackBuilder::listDirectory($this->dir . '/backup'), 'only the replaced cell is backed up');
+        self::assertSame(0, (imagecolorat(imagecreatefrompng($this->dir . '/backup/00.png'), 1, 1) >> 24) & 0x7f);
+        self::assertSame(127, (imagecolorat(imagecreatefrompng($this->dir . '/glyph_E0/00.png'), 1, 1) >> 24) & 0x7f);
+        self::assertSame($expected01, file_get_contents($this->dir . '/glyph_E0/01.png'));
+    }
+
+    public function testFindCellsReportsDuplicatesAndIgnoredFiles() : void{
+        mkdir($this->dir . '/glyph_E0');
+        foreach(['0A.png', 'a.png', 'FF.png', 'note.txt', '100.png', '01.png.tmp'] as $file){
+            touch($this->dir . '/glyph_E0/' . $file);
+        }
+        $cells = FontPackBuilder::findCells($this->dir . '/glyph_E0');
+        self::assertSame([0x0A => $this->dir . '/glyph_E0/0A.png', 0xFF => $this->dir . '/glyph_E0/FF.png'], $cells->cells);
+        self::assertSame(['a.png'], $cells->duplicates);
+        self::assertSame(['100.png', 'note.txt'], $cells->ignored);
+    }
+
+    public function testBuildAddonStoresIconAndUsesVersion5Uuids() : void{
+        $this->writePng($this->dir . '/E0.png', 16, [[0, 0]]);
+        $this->writePng($this->dir . '/icon.png', 8, [[0, 0]]);
+        $path = FontPackBuilder::buildAddon(['E0' => $this->dir . '/E0.png'], $this->dir . '/cache', $this->dir . '/icon.png');
+
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($path));
+        self::assertSame(file_get_contents($this->dir . '/icon.png'), $zip->getFromName('pack_icon.png'));
+        self::assertSame(\ZipArchive::CM_STORE, $zip->statName('font/glyph_E0.png')['comp_method']);
+        $manifest = json_decode($zip->getFromName('manifest.json'), true, flags: JSON_THROW_ON_ERROR);
+        $zip->close();
+        self::assertSame(5, Uuid::fromString($manifest['header']['uuid'])->getFields()->getVersion());
+        self::assertStringContainsString('E0', $manifest['header']['description']);
+
+        self::assertNotSame($path, FontPackBuilder::buildAddon(['E0' => $this->dir . '/E0.png'], $this->dir . '/cache'), 'the icon is a part of the cache key');
+    }
+
+    public function testCleanCacheRemovesOnlyUnusedFiles() : void{
+        foreach(['keep.png', 'keep.zip', 'old.png', 'old.zip', 'old.zip.tmp', 'other.txt'] as $file){
+            touch($this->dir . '/cache/' . $file);
+        }
+        $removed = FontPackBuilder::cleanCache($this->dir . '/cache', [$this->dir . '/cache/keep.png', $this->dir . '/cache/keep.zip']);
+        sort($removed);
+        self::assertSame(['old.png', 'old.zip', 'old.zip.tmp'], $removed);
+        self::assertSame(['keep.png', 'keep.zip', 'other.txt'], FontPackBuilder::listDirectory($this->dir . '/cache'));
     }
 }
